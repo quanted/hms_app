@@ -5,11 +5,13 @@ on:
   push:
     branches: ['dev-kube']
   workflow_dispatch:
-    
+
 
 env:
   REGISTRY: ghcr.io
   IMAGE_NAME: ${{ github.repository }}
+  # Repo whose workflow builds hms-nginx from this image's collected static
+  NGINX_REPO: quanted/hms_nginx
 
 jobs:
   build-and-push-image:
@@ -20,7 +22,7 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v2
+        uses: actions/checkout@v4
 
       - name: Log in to the Container registry
         uses: docker/login-action@f054a8b539a109f9f41c372932f1ae047eff08c9
@@ -34,8 +36,11 @@ jobs:
         uses: docker/metadata-action@98669ae865ea3cffbcbaa878cf57c20bbf1c6c38
         with:
           images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
+          # <branch>-<sha> for deployments; floating <branch> tag (e.g. hms_app:dev-kube)
+          # is what hms-nginx falls back to when it's built from its own push.
           tags: |
             type=raw,value=${{github.ref_name}}-${{github.sha}}
+            type=ref,event=branch
 
       - name: Build and push Docker image
         uses: docker/build-push-action@ad44023a93711e3deb337508980b4b5e9bcdc5dc
@@ -44,3 +49,13 @@ jobs:
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
+
+      - name: Trigger nginx build
+        if: github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ secrets.NGINX_REPO_PAT }}
+          IMAGE_TAG: ${{ github.ref_name }}-${{ github.sha }}
+        run: |
+          gh api --method POST repos/${NGINX_REPO}/dispatches \
+            -f event_type=django-image-updated \
+            -f "client_payload[django_tag]=${IMAGE_TAG}"

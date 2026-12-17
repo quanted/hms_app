@@ -62,5 +62,12 @@ ENV DJANGO_SETTINGS_MODULE="settings"
 ENV PYTHONPATH="/src:/src/hms_app:$PYTHONPATH"
 ENV PATH="/bin:/src:/src/hms_app:$PATH"
 
+# Collect static at build time so hms-nginx can copy it straight out of this image
+# (same pattern as cts-django -> cts-nginx). STATIC_ROOT must be
+# /src/hms_app/collected_static/hms, which is what hms-nginx serves at /hms/static/.
+RUN conda run -n pyenv --no-capture-output python -m django collectstatic --noinput && \
+    test -n "$(ls -A /src/hms_app/collected_static/hms)" || \
+    (echo "collectstatic produced nothing in /src/hms_app/collected_static/hms - check STATIC_ROOT" && exit 1)
+
 #ENTRYPOINT ["tail", "-f", "/dev/null"]
 CMD ["conda", "run", "-n", "pyenv", "--no-capture-output", "sh", "/src/hms_app/docker-start.sh"]
